@@ -59,7 +59,7 @@ void main() {
       expect(find.text('New trade'), findsOneWidget);
     });
 
-    testWidgets('uses a desktop navigation rail', (tester) async {
+    testWidgets('uses bottom navigation with a hidden drawer', (tester) async {
       tester.view.physicalSize = const Size(1400, 900);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
@@ -68,9 +68,14 @@ void main() {
       await tester.pumpWidget(_app(_store()));
       await tester.pumpAndSettle();
 
-      expect(find.byType(NavigationBar), findsNothing);
-      expect(find.byType(NavigationRail), findsOneWidget);
-      expect(find.text('Trade Journal'), findsOneWidget);
+      expect(find.byType(NavigationBar), findsOneWidget);
+      expect(find.byType(NavigationRail), findsNothing);
+      expect(find.text('More'), findsOneWidget);
+
+      await tester.tap(find.text('More'));
+      await tester.pumpAndSettle();
+      expect(find.text('Hangs Trading Journal'), findsOneWidget);
+      expect(find.text('Appearance'), findsOneWidget);
     });
   });
 
