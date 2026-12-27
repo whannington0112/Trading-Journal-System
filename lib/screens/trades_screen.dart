@@ -65,11 +65,16 @@ class _TradesScreenState extends State<TradesScreen> {
     if (trade == null) return;
     final error = await store.upsert(trade);
     if (error != null && context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(error)));
     }
   }
 
-  Future<void> _close(BuildContext context, Trade t, CloseOutcome outcome) async {
+  Future<void> _close(
+    BuildContext context,
+    Trade t,
+    CloseOutcome outcome,
+  ) async {
     final closed = await showCloseTradeSheet(
       context,
       trade: t,
@@ -79,9 +84,8 @@ class _TradesScreenState extends State<TradesScreen> {
     if (closed == null) return;
     final error = await store.upsert(closed);
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(error ?? '${t.symbol} closed')),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(error ?? '${t.symbol} closed')));
   }
 
   List<Object> _items(List<Trade> open, List<Trade> closed) {
@@ -160,7 +164,10 @@ class _TradesScreenState extends State<TradesScreen> {
               content: Text(error ?? '${t.symbol} trade deleted'),
               action: error != null
                   ? null
-                  : SnackBarAction(label: 'Undo', onPressed: () => store.upsert(t)),
+                  : SnackBarAction(
+                      label: 'Undo',
+                      onPressed: () => store.upsert(t),
+                    ),
             ),
           );
         },
@@ -183,7 +190,7 @@ class _TradesScreenState extends State<TradesScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Trade Journal')),
+      appBar: AppBar(title: const Text('Hangs Trading Journal')),
       body: ListenableBuilder(
         listenable: store,
         builder: (context, _) {
@@ -197,7 +204,8 @@ class _TradesScreenState extends State<TradesScreen> {
             return EmptyState(
               icon: Icons.menu_book,
               title: 'No trades yet',
-              message: 'Log a trade when you enter it. When it ends, come back '
+              message:
+                  'Log a trade when you enter it. When it ends, come back '
                   'and close it with one tap.',
               actionLabel: 'Add trade',
               onAction: () => _openForm(context),
@@ -240,7 +248,8 @@ class _TradesScreenState extends State<TradesScreen> {
                                     _Filter.losses => 'Losses',
                                   }),
                                   selected: _filter == f,
-                                  onSelected: (_) => setState(() => _filter = f),
+                                  onSelected: (_) =>
+                                      setState(() => _filter = f),
                                 ),
                                 const SizedBox(width: 8),
                               ],
@@ -258,7 +267,9 @@ class _TradesScreenState extends State<TradesScreen> {
                             itemCount: items.length,
                             itemBuilder: (context, i) {
                               final item = items[i];
-                              if (item is _Header) return _headerRow(context, item);
+                              if (item is _Header) {
+                                return _headerRow(context, item);
+                              }
                               return _tradeRow(context, item as Trade);
                             },
                           ),

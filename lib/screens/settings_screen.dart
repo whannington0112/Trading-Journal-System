@@ -74,10 +74,12 @@ class SettingsScreen extends StatelessWidget {
                 children: [
                   Icon(Icons.show_chart, color: theme.colorScheme.primary),
                   const SizedBox(width: 10),
-                  Text(
-                    'Hangs Trading Journal',
-                    style: theme.textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.w800,
+                  Expanded(
+                    child: Text(
+                      'Hangs Trading Journal',
+                      style: theme.textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
                   ),
                 ],
@@ -260,7 +262,7 @@ class SettingsScreen extends StatelessWidget {
             ),
             const SizedBox(height: 16),
             Text(
-              'Trade Journal is a journaling and analysis tool. It does not '
+              'Hangs Trading Journal is a journaling and analysis tool. It does not '
               'provide financial advice, and trading carries a risk of loss.',
               textAlign: TextAlign.center,
               style: theme.textTheme.bodySmall?.copyWith(color: muted),
