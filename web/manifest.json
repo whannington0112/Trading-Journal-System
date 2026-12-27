@@ -1,12 +1,12 @@
 {
-    "name": "my_first_app",
-    "short_name": "my_first_app",
+    "name": "Hangs Trading Journal",
+    "short_name": "Hangs Journal",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
-    "orientation": "portrait-primary",
+    "background_color": "#0B1220",
+    "theme_color": "#0FA37F",
+    "description": "Hangs Trading Journal for responsive trade performance tracking.",
+    "orientation": "any",
     "prefer_related_applications": false,
     "icons": [
         {
