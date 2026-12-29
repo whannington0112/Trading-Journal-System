@@ -4,13 +4,17 @@ import 'package:material_ui/material_ui.dart';
 import 'package:uuid/uuid.dart';
 
 import '../data/media_service.dart';
+import '../data/workspace.dart';
 import '../models/instrument.dart';
+import '../models/playbook_item.dart';
 import '../models/trade.dart';
 import '../utils/formatters.dart';
+import '../utils/guardrails.dart';
 import '../utils/image_pick.dart';
 import '../utils/pickers.dart';
 import '../utils/risk_engine.dart';
 import '../widgets/app_card.dart';
+import '../widgets/guardrail_banner.dart';
 import '../widgets/instrument_picker.dart';
 import '../widgets/media_widgets.dart';
 import '../widgets/result_card.dart';
@@ -83,6 +87,8 @@ class _AddTradeScreenState extends State<AddTradeScreen> {
   late bool _followedPlan;
   late int _rating;
   late final Set<String> _mistakes;
+  late final Map<String, bool> _ruleChecks;
+  bool _brokeLimits = false;
 
   String? _lastResolved;
   bool _saving = false;
@@ -129,24 +135,126 @@ class _AddTradeScreenState extends State<AddTradeScreen> {
     _followedPlan = t?.followedPlan ?? true;
     _rating = t?.rating ?? 0;
     _mistakes = {...?t?.mistakes};
+    _ruleChecks = {...?t?.ruleChecks};
     _entryPath = t?.entryImage;
     _exitPath = t?.exitImage;
 
     _lastResolved = Instrument.bySymbol(_symbol.text)?.symbol;
     for (final c in [
-      _symbol, _entry, _sl, _tp, _lots, _commission, _exit, _swap, _profit,
-      _pipSizeO, _pipValueO, _rate,
+      _symbol,
+      _entry,
+      _sl,
+      _tp,
+      _lots,
+      _commission,
+      _exit,
+      _swap,
+      _profit,
+      _pipSizeO,
+      _pipValueO,
+      _rate,
     ]) {
       c.addListener(_refresh);
     }
     _symbol.addListener(_symbolChanged);
   }
 
+  List<PlaybookItem> _rulesForForm() {
+    final pb = Workspace.current?.playbook;
+    if (pb == null) return const [];
+    final active = pb.rules;
+    final retired = <PlaybookItem>[
+      for (final id in _ruleChecks.keys)
+        if (!active.any((r) => r.id == id)) ?pb.byId(id),
+    ];
+    return [...active, ...retired];
+  }
+
+  List<String> get _mistakeOptions {
+    final pb = Workspace.current?.playbook;
+    final base = (pb == null || pb.mistakes.isEmpty)
+        ? tradeMistakes
+        : [for (final m in pb.mistakes) m.label];
+    return [
+      ...base,
+      for (final m in _mistakes)
+        if (!base.contains(m)) m,
+    ];
+  }
+
+  bool get _planFollowed {
+    final rules = _rulesForForm();
+    if (rules.isEmpty) return _followedPlan;
+    return rules.every((r) => _ruleChecks[r.id] == true);
+  }
+
+  Map<String, bool> _ruleChecksToSave() {
+    final rules = _rulesForForm();
+    if (rules.isEmpty) return widget.existing?.ruleChecks ?? const {};
+    return {for (final r in rules) r.id: _ruleChecks[r.id] ?? false};
+  }
+
+  List<Widget> _planWidgets(BuildContext context) {
+    final rules = _rulesForForm();
+    if (rules.isEmpty) {
+      return [
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('I followed my trading plan'),
+          subtitle: const Text('Add your own rules under Account > Playbook'),
+          value: _followedPlan,
+          onChanged: (v) => setState(() => _followedPlan = v),
+        ),
+      ];
+    }
+    final done = rules.where((r) => _ruleChecks[r.id] == true).length;
+    return [
+      Row(
+        children: [
+          Expanded(
+            child: Text(
+              'Pre-trade rules',
+              style: Theme.of(context).textTheme.labelLarge,
+            ),
+          ),
+          Text(
+            '$done of ${rules.length}',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ],
+      ),
+      for (final r in rules)
+        CheckboxListTile(
+          contentPadding: EdgeInsets.zero,
+          dense: true,
+          controlAffinity: ListTileControlAffinity.leading,
+          title: Text(r.archived ? '${r.label} (retired)' : r.label),
+          value: _ruleChecks[r.id] ?? false,
+          onChanged: (v) => setState(() => _ruleChecks[r.id] = v ?? false),
+        ),
+      const SizedBox(height: 8),
+    ];
+  }
+
   @override
   void dispose() {
     for (final c in [
-      _symbol, _entry, _sl, _tp, _lots, _riskPct, _commission, _exit, _swap,
-      _profit, _pipSizeO, _pipValueO, _rate, _strategy, _tags, _notes,
+      _symbol,
+      _entry,
+      _sl,
+      _tp,
+      _lots,
+      _riskPct,
+      _commission,
+      _exit,
+      _swap,
+      _profit,
+      _pipSizeO,
+      _pipValueO,
+      _rate,
+      _strategy,
+      _tags,
+      _notes,
     ]) {
       c.dispose();
     }
@@ -200,7 +308,9 @@ class _AddTradeScreenState extends State<AddTradeScreen> {
     final price = parseNumber(_entry.text);
     if (i == null || price == null || price <= 0) return false;
     final manual = parseNumber(_pipValueO.text, amount: true) ?? 0;
-    return manual <= 0 && i.quote != widget.currency && i.base != widget.currency;
+    return manual <= 0 &&
+        i.quote != widget.currency &&
+        i.base != widget.currency;
   }
 
   double? get _balanceBefore {
@@ -343,6 +453,77 @@ class _AddTradeScreenState extends State<AddTradeScreen> {
     _symbol.text = i.symbol;
   }
 
+  /// Asks for confirmation when a new trade for today goes past a limit you set.
+  Future<bool> _checkGuardrails(_Preview p) async {
+    final w = Workspace.current;
+    if (w == null || widget.existing != null) return true;
+    final now = DateTime.now();
+    final today =
+        _opened.year == now.year &&
+        _opened.month == now.month &&
+        _opened.day == now.day;
+    final limits = w.risk.limits;
+    final reasons = <String>[];
+
+    if (today) {
+      final report = evaluateGuardrails(
+        limits: limits,
+        trades: w.trades.trades,
+        flows: w.trades.flows,
+        startingBalance: w.trades.startingBalance,
+        now: now,
+        currency: w.trades.currency,
+      );
+      for (final c in report.checks) {
+        if (c.status == GuardStatus.breached) reasons.add(c.title);
+      }
+    }
+    final limit = limits.maxRiskPct;
+    if (limit != null && p.riskPct != null && p.riskPct! > limit) {
+      reasons.add(
+        'This trade risks ${p.riskPct!.toStringAsFixed(2)}%, above your '
+        '${formatNumber(limit, maxDecimals: 2)}% per-trade limit',
+      );
+    }
+    if (reasons.isEmpty) return true;
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('You are past a limit you set'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (final r in reasons)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Text('• $r'),
+              ),
+            const SizedBox(height: 8),
+            const Text(
+              'Logging it is fine: the journal should show what really happened. '
+              'It will be tagged "Broke my limits" so you can see what that costs.',
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Go back'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Log it anyway'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return false;
+    _brokeLimits = true;
+    return true;
+  }
+
   void _sizeFromRisk() {
     final pct = parseNumber(_riskPct.text);
     final bal = _balanceBefore;
@@ -350,12 +531,20 @@ class _AddTradeScreenState extends State<AddTradeScreen> {
     final pip = _pipSize;
     final e = parseNumber(_entry.text);
     final sl = parseNumber(_sl.text);
-    if (pct == null || pct <= 0) return _say('Enter the percentage you want to risk.');
-    if (bal == null || bal <= 0) {
-      return _say('Your balance is zero. Add funds first under Account > Balance & funds.');
+    if (pct == null || pct <= 0) {
+      return _say('Enter the percentage you want to risk.');
     }
-    if (e == null || sl == null) return _say('Enter the entry price and stop loss first.');
-    if (pv == null || pip == null) return _say('Pick an instrument so the pip value is known.');
+    if (bal == null || bal <= 0) {
+      return _say(
+        'Your balance is zero. Add funds first under Account > Balance & funds.',
+      );
+    }
+    if (e == null || sl == null) {
+      return _say('Enter the entry price and stop loss first.');
+    }
+    if (pv == null || pip == null) {
+      return _say('Pick an instrument so the pip value is known.');
+    }
 
     final inst = _inst;
     final plan = planPosition(
@@ -372,8 +561,10 @@ class _AddTradeScreenState extends State<AddTradeScreen> {
       );
     }
     _lots.text = formatNumber(plan.lots, maxDecimals: 3);
-    _say('Lot size set to ${formatNumber(plan.lots, maxDecimals: 3)} '
-        '(risk ${formatCurrency(plan.riskAtStop, widget.currency)}).');
+    _say(
+      'Lot size set to ${formatNumber(plan.lots, maxDecimals: 3)} '
+      '(risk ${formatCurrency(plan.riskAtStop, widget.currency)}).',
+    );
   }
 
   Future<void> _pickShot({required bool entry}) async {
@@ -422,8 +613,13 @@ class _AddTradeScreenState extends State<AddTradeScreen> {
     final pip = _pipSize;
     final pv = _pipValue;
     if (pip == null || pv == null) {
-      return _say('The pip value could not be worked out. Check the instrument and entry price.');
+      return _say(
+        'The pip value could not be worked out. Check the instrument and entry price.',
+      );
     }
+
+    if (!await _checkGuardrails(_preview())) return;
+    if (!mounted) return;
 
     setState(() => _saving = true);
     try {
@@ -457,11 +653,11 @@ class _AddTradeScreenState extends State<AddTradeScreen> {
           .where((s) => s.isNotEmpty)
           .toSet()
           .toList();
-      final old = widget.existing;
-
       final trade = Trade(
         id: _tradeId,
-        symbol: (_inst?.symbol ?? _symbol.text.trim().toUpperCase().replaceAll('/', '')),
+        symbol:
+            (_inst?.symbol ??
+            _symbol.text.trim().toUpperCase().replaceAll('/', '')),
         direction: _direction,
         entryPrice: parseNumber(_entry.text)!,
         lotSize: parseNumber(_lots.text)!,
@@ -478,9 +674,13 @@ class _AddTradeScreenState extends State<AddTradeScreen> {
         strategy: _strategy.text.trim(),
         tags: tags,
         emotion: _emotion,
-        followedPlan: _followedPlan,
-        mistakes: _mistakes.toList(),
-        ruleChecks: old?.ruleChecks ?? const {},
+        followedPlan: _planFollowed,
+        mistakes: [
+          ..._mistakes,
+          if (_brokeLimits && !_mistakes.contains('Broke my limits'))
+            'Broke my limits',
+        ],
+        ruleChecks: _ruleChecksToSave(),
         rating: _rating,
         notes: _notes.text.trim(),
         entryImage: entryPath,
@@ -491,7 +691,9 @@ class _AddTradeScreenState extends State<AddTradeScreen> {
     } catch (_) {
       if (mounted) {
         setState(() => _saving = false);
-        _say('Could not upload a screenshot. Check your connection and try again.');
+        _say(
+          'Could not upload a screenshot. Check your connection and try again.',
+        );
       }
     }
   }
@@ -507,20 +709,27 @@ class _AddTradeScreenState extends State<AddTradeScreen> {
   }) {
     return TextFormField(
       controller: c,
-      keyboardType: TextInputType.numberWithOptions(decimal: true, signed: signed),
-      decoration: InputDecoration(labelText: label, hintText: hint, suffixText: suffix),
+      keyboardType: TextInputType.numberWithOptions(
+        decimal: true,
+        signed: signed,
+      ),
+      decoration: InputDecoration(
+        labelText: label,
+        hintText: hint,
+        suffixText: suffix,
+      ),
       validator: validator,
     );
   }
 
   Widget _row(Widget a, Widget b) => Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(child: a),
-          const SizedBox(width: 12),
-          Expanded(child: b),
-        ],
-      );
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Expanded(child: a),
+      const SizedBox(width: 12),
+      Expanded(child: b),
+    ],
+  );
 
   Widget _dateField(String label, DateTime value, VoidCallback onTap) {
     return InkWell(
@@ -542,36 +751,45 @@ class _AddTradeScreenState extends State<AddTradeScreen> {
     final cur = widget.currency;
 
     Widget kv(String k, String v) => Padding(
-          padding: const EdgeInsets.symmetric(vertical: 3),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(flex: 2, child: Text(k, style: TextStyle(color: muted))),
-              Expanded(
-                flex: 3,
-                child: Text(
-                  v,
-                  textAlign: TextAlign.right,
-                  style: const TextStyle(fontWeight: FontWeight.w700),
-                ),
-              ),
-            ],
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            flex: 2,
+            child: Text(k, style: TextStyle(color: muted)),
           ),
-        );
+          Expanded(
+            flex: 3,
+            child: Text(
+              v,
+              textAlign: TextAlign.right,
+              style: const TextStyle(fontWeight: FontWeight.w700),
+            ),
+          ),
+        ],
+      ),
+    );
 
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: theme.colorScheme.primary.withValues(alpha: 0.07),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: theme.colorScheme.primary.withValues(alpha: 0.25)),
+        border: Border.all(
+          color: theme.colorScheme.primary.withValues(alpha: 0.25),
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Icon(Icons.info_outline, size: 18, color: theme.colorScheme.primary),
+              Icon(
+                Icons.info_outline,
+                size: 18,
+                color: theme.colorScheme.primary,
+              ),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -590,7 +808,10 @@ class _AddTradeScreenState extends State<AddTradeScreen> {
                 ? 'enter the rate below'
                 : '${currencySymbol(cur)}${formatNumber(pv, maxDecimals: 4)}',
           ),
-          kv('Min lot / step', '${formatNumber(i.minLot, maxDecimals: 3)} / ${formatNumber(i.lotStep, maxDecimals: 3)}'),
+          kv(
+            'Min lot / step',
+            '${formatNumber(i.minLot, maxDecimals: 3)} / ${formatNumber(i.lotStep, maxDecimals: 3)}',
+          ),
           if (i.verifySpec)
             Padding(
               padding: const EdgeInsets.only(top: 8),
@@ -598,7 +819,9 @@ class _AddTradeScreenState extends State<AddTradeScreen> {
                 'Contract sizes for metals, energies, indices and yields differ '
                 'between brokers. Check your broker\'s specification and use '
                 'Advanced below to override.',
-                style: theme.textTheme.bodySmall?.copyWith(color: Colors.orange),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: Colors.orange,
+                ),
               ),
             ),
         ],
@@ -622,18 +845,24 @@ class _AddTradeScreenState extends State<AddTradeScreen> {
       if (p.riskAmount != null)
         (
           'Amount at risk',
-          '${money(p.riskAmount!)}${p.riskPct != null ? ' (${p.riskPct!.toStringAsFixed(2)}% of balance)' : ''}'
+          '${money(p.riskAmount!)}${p.riskPct != null ? ' (${p.riskPct!.toStringAsFixed(2)}% of balance)' : ''}',
         ),
-      if (p.riskPips != null) ('Stop distance', '${p.riskPips!.toStringAsFixed(1)} pips'),
-      if (p.plannedRR != null) ('Planned R : R', '1 : ${p.plannedRR!.toStringAsFixed(2)}'),
-      if (p.resultPips != null) ('Result', '${p.resultPips!.toStringAsFixed(1)} pips'),
+      if (p.riskPips != null)
+        ('Stop distance', '${p.riskPips!.toStringAsFixed(1)} pips'),
+      if (p.plannedRR != null)
+        ('Planned R : R', '1 : ${p.plannedRR!.toStringAsFixed(2)}'),
+      if (p.resultPips != null)
+        ('Result', '${p.resultPips!.toStringAsFixed(1)} pips'),
       if (p.estNet != null) ('Estimated net P/L', formatMoney(p.estNet!, cur)),
-      if (p.rMultiple != null) ('R-multiple', '${p.rMultiple!.toStringAsFixed(2)}R'),
+      if (p.rMultiple != null)
+        ('R-multiple', '${p.rMultiple!.toStringAsFixed(2)}R'),
       if (pv != null) ('Pip value used', '${money(pv)} per pip, 1 lot'),
     ];
 
     return Scaffold(
-      appBar: AppBar(title: Text(widget.existing == null ? 'New trade' : 'Edit trade')),
+      appBar: AppBar(
+        title: Text(widget.existing == null ? 'New trade' : 'Edit trade'),
+      ),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 680),
@@ -643,6 +872,7 @@ class _AddTradeScreenState extends State<AddTradeScreen> {
             child: ListView(
               padding: const EdgeInsets.all(16),
               children: [
+                if (widget.existing == null) const GuardrailBanner(),
                 AppCard(
                   title: 'Instrument',
                   child: Column(
@@ -653,10 +883,7 @@ class _AddTradeScreenState extends State<AddTradeScreen> {
                         validator: _vSymbol,
                         onSelected: _pickInstrument,
                       ),
-                      if (inst != null) ...[
-                        gap,
-                        _specCard(context, inst, pv),
-                      ],
+                      if (inst != null) ...[gap, _specCard(context, inst, pv)],
                       gap,
                       SegmentedButton<TradeDirection>(
                         segments: const [
@@ -672,7 +899,8 @@ class _AddTradeScreenState extends State<AddTradeScreen> {
                           ),
                         ],
                         selected: {_direction},
-                        onSelectionChanged: (s) => setState(() => _direction = s.first),
+                        onSelectionChanged: (s) =>
+                            setState(() => _direction = s.first),
                       ),
                     ],
                   ),
@@ -744,11 +972,20 @@ class _AddTradeScreenState extends State<AddTradeScreen> {
                     children: [
                       SegmentedButton<bool>(
                         segments: const [
-                          ButtonSegment(value: false, label: Text('Open'), icon: Icon(Icons.hourglass_top)),
-                          ButtonSegment(value: true, label: Text('Closed'), icon: Icon(Icons.check_circle_outline)),
+                          ButtonSegment(
+                            value: false,
+                            label: Text('Open'),
+                            icon: Icon(Icons.hourglass_top),
+                          ),
+                          ButtonSegment(
+                            value: true,
+                            label: Text('Closed'),
+                            icon: Icon(Icons.check_circle_outline),
+                          ),
                         ],
                         selected: {_closed},
-                        onSelectionChanged: (s) => setState(() => _closed = s.first),
+                        onSelectionChanged: (s) =>
+                            setState(() => _closed = s.first),
                       ),
                       if (!_closed)
                         Padding(
@@ -769,7 +1006,9 @@ class _AddTradeScreenState extends State<AddTradeScreen> {
                               label: const Text('Hit TP'),
                               onPressed: () {
                                 final v = parseNumber(_tp.text);
-                                if (v == null) return _say('Enter a take profit first.');
+                                if (v == null) {
+                                  return _say('Enter a take profit first.');
+                                }
                                 _exit.text = formatNumber(v);
                               },
                             ),
@@ -778,7 +1017,9 @@ class _AddTradeScreenState extends State<AddTradeScreen> {
                               label: const Text('Hit SL'),
                               onPressed: () {
                                 final v = parseNumber(_sl.text);
-                                if (v == null) return _say('Enter a stop loss first.');
+                                if (v == null) {
+                                  return _say('Enter a stop loss first.');
+                                }
                                 _exit.text = formatNumber(v);
                               },
                             ),
@@ -787,7 +1028,9 @@ class _AddTradeScreenState extends State<AddTradeScreen> {
                               label: const Text('Break-even'),
                               onPressed: () {
                                 final v = parseNumber(_entry.text);
-                                if (v == null) return _say('Enter the entry price first.');
+                                if (v == null) {
+                                  return _say('Enter the entry price first.');
+                                }
                                 _exit.text = formatNumber(v);
                               },
                             ),
@@ -796,7 +1039,14 @@ class _AddTradeScreenState extends State<AddTradeScreen> {
                         gap,
                         _row(
                           _num('Exit price', _exit, _vPrice),
-                          _num('Swap', _swap, _vAny, suffix: sym, hint: '-1.20', signed: true),
+                          _num(
+                            'Swap',
+                            _swap,
+                            _vAny,
+                            suffix: sym,
+                            hint: '-1.20',
+                            signed: true,
+                          ),
                         ),
                         gap,
                         _dateField('Closed', _closedAt, () async {
@@ -816,10 +1066,12 @@ class _AddTradeScreenState extends State<AddTradeScreen> {
                           Align(
                             alignment: Alignment.centerLeft,
                             child: TextButton.icon(
-                              onPressed: () =>
-                                  _profit.text = p.estNet!.toStringAsFixed(currencyDecimals(cur)),
+                              onPressed: () => _profit.text = p.estNet!
+                                  .toStringAsFixed(currencyDecimals(cur)),
                               icon: const Icon(Icons.auto_fix_high),
-                              label: Text('Use estimate (${formatMoney(p.estNet!, cur)})'),
+                              label: Text(
+                                'Use estimate (${formatMoney(p.estNet!, cur)})',
+                              ),
                             ),
                           ),
                       ],
@@ -840,15 +1092,22 @@ class _AddTradeScreenState extends State<AddTradeScreen> {
                     padding: const EdgeInsets.only(top: 8),
                     child: Text(
                       'No stop loss yet, so risk and R-multiple cannot be calculated.',
-                      style: theme.textTheme.bodySmall?.copyWith(color: Colors.orange),
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: Colors.orange,
+                      ),
                     ),
                   ),
-                if (p.riskPct != null && p.riskPct! > 2)
+                if (p.riskPct != null &&
+                    p.riskPct! >
+                        (Workspace.current?.risk.limits.maxRiskPct ?? 2))
                   Padding(
                     padding: const EdgeInsets.only(top: 8),
                     child: Text(
-                      'This trade risks ${p.riskPct!.toStringAsFixed(1)}% of your balance, '
-                      'which is above the 1 to 2% many traders use as a ceiling.',
+                      Workspace.current?.risk.limits.maxRiskPct == null
+                          ? 'This trade risks ${p.riskPct!.toStringAsFixed(1)}% of your balance, '
+                                'above the 1 to 2% many traders use as a ceiling.'
+                          : 'This trade risks ${p.riskPct!.toStringAsFixed(1)}%, above the '
+                                '${formatNumber(Workspace.current!.risk.limits.maxRiskPct!, maxDecimals: 2)}% limit you set.',
                       style: const TextStyle(color: Colors.orange),
                     ),
                   ),
@@ -866,18 +1125,26 @@ class _AddTradeScreenState extends State<AddTradeScreen> {
                       _row(
                         TextFormField(
                           controller: _pipSizeO,
-                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
                           decoration: InputDecoration(
                             labelText: 'Pip size',
-                            hintText: inst == null ? '0.0001' : 'auto: ${formatNumber(inst.pipSize)}',
+                            hintText: inst == null
+                                ? '0.0001'
+                                : 'auto: ${formatNumber(inst.pipSize)}',
                           ),
                         ),
                         TextFormField(
                           controller: _pipValueO,
-                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
                           decoration: InputDecoration(
                             labelText: 'Pip value ($sym / lot)',
-                            hintText: pv == null ? 'from your broker' : 'auto: ${formatNumber(pv, maxDecimals: 4)}',
+                            hintText: pv == null
+                                ? 'from your broker'
+                                : 'auto: ${formatNumber(pv, maxDecimals: 4)}',
                           ),
                         ),
                       ),
@@ -935,7 +1202,10 @@ class _AddTradeScreenState extends State<AddTradeScreen> {
                           runSpacing: 4,
                           children: [
                             for (final s in widget.strategies)
-                              ActionChip(label: Text(s), onPressed: () => _strategy.text = s),
+                              ActionChip(
+                                label: Text(s),
+                                onPressed: () => _strategy.text = s,
+                              ),
                           ],
                         ),
                       ],
@@ -948,7 +1218,10 @@ class _AddTradeScreenState extends State<AddTradeScreen> {
                         ),
                       ),
                       gap,
-                      Text('How did you feel?', style: theme.textTheme.labelLarge),
+                      Text(
+                        'How did you feel?',
+                        style: theme.textTheme.labelLarge,
+                      ),
                       const SizedBox(height: 8),
                       Wrap(
                         spacing: 8,
@@ -958,24 +1231,20 @@ class _AddTradeScreenState extends State<AddTradeScreen> {
                             ChoiceChip(
                               label: Text(e.label),
                               selected: _emotion == e,
-                              onSelected: (sel) => setState(() => _emotion = sel ? e : null),
+                              onSelected: (sel) =>
+                                  setState(() => _emotion = sel ? e : null),
                             ),
                         ],
                       ),
                       gap,
-                      SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('I followed my trading plan'),
-                        value: _followedPlan,
-                        onChanged: (v) => setState(() => _followedPlan = v),
-                      ),
+                      ..._planWidgets(context),
                       Text('Any mistakes?', style: theme.textTheme.labelLarge),
                       const SizedBox(height: 8),
                       Wrap(
                         spacing: 8,
                         runSpacing: 4,
                         children: [
-                          for (final m in tradeMistakes)
+                          for (final m in _mistakeOptions)
                             FilterChip(
                               label: Text(m),
                               selected: _mistakes.contains(m),
@@ -998,8 +1267,12 @@ class _AddTradeScreenState extends State<AddTradeScreen> {
                           for (var i = 1; i <= 5; i++)
                             IconButton(
                               visualDensity: VisualDensity.compact,
-                              onPressed: () => setState(() => _rating = _rating == i ? 0 : i),
-                              icon: Icon(i <= _rating ? Icons.star : Icons.star_border),
+                              onPressed: () => setState(
+                                () => _rating = _rating == i ? 0 : i,
+                              ),
+                              icon: Icon(
+                                i <= _rating ? Icons.star : Icons.star_border,
+                              ),
                             ),
                         ],
                       ),
@@ -1086,15 +1359,22 @@ class _Shot extends StatelessWidget {
                 ? Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Icon(Icons.add_photo_alternate_outlined,
-                          size: 32, color: theme.colorScheme.primary),
+                      Icon(
+                        Icons.add_photo_alternate_outlined,
+                        size: 32,
+                        color: theme.colorScheme.primary,
+                      ),
                       const SizedBox(height: 8),
                       const Text('Add screenshot'),
                     ],
                   )
                 : (bytes != null
-                    ? Image.memory(bytes!, fit: BoxFit.cover, width: double.infinity)
-                    : StorageImage(path: path!)),
+                      ? Image.memory(
+                          bytes!,
+                          fit: BoxFit.cover,
+                          width: double.infinity,
+                        )
+                      : StorageImage(path: path!)),
           ),
         ),
       ],

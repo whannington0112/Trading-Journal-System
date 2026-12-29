@@ -46,6 +46,22 @@ class SupabaseTradeRepository implements TradeRepository {
   }
 
   @override
+  Future<void> upsertMany(String accountId, List<Trade> trades) async {
+    for (var i = 0; i < trades.length; i += 200) {
+      await _db
+          .from('trades')
+          .upsert(
+            [
+              for (final t in trades.skip(i).take(200))
+                tradeToRow(t, accountId),
+            ],
+            onConflict: 'account_id,external_id',
+            ignoreDuplicates: true,
+          );
+    }
+  }
+
+  @override
   Future<void> delete(String id) async {
     await _db.from('trades').delete().eq('id', id);
   }

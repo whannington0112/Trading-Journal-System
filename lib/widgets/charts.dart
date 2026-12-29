@@ -21,7 +21,7 @@ class EquityChart extends StatelessWidget {
         height: height,
         width: double.infinity,
         child: CustomPaint(
-          painter: _LinePainter(values, color, baseline, Theme.of(context).dividerColor),
+          painter: _LinePainter(values, color, baseline, Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.10)),
         ),
       );
 }
@@ -124,7 +124,7 @@ class PnlBars extends StatelessWidget {
         height: height,
         width: double.infinity,
         child: CustomPaint(
-          painter: _BarsPainter(values, positive, negative, Theme.of(context).dividerColor),
+          painter: _BarsPainter(values, positive, negative, Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.10)),
         ),
       );
 }
@@ -204,7 +204,7 @@ class RingGauge extends StatelessWidget {
           painter: _RingPainter(
             value.clamp(0.0, 1.0).toDouble(),
             color,
-            Theme.of(context).dividerColor,
+            Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.10),
             strokeWidth,
           ),
           child: Center(child: child),

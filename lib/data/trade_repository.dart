@@ -6,6 +6,7 @@ abstract class TradeRepository {
   Future<List<Trade>> fetchAll(String accountId);
   Stream<List<Trade>> watchAll(String accountId) => const Stream.empty();
   Future<void> upsert(String accountId, Trade trade);
+  Future<void> upsertMany(String accountId, List<Trade> trades);
   Future<void> delete(String id);
 }
 
@@ -22,6 +23,13 @@ class InMemoryTradeRepository implements TradeRepository {
   @override
   Future<void> upsert(String accountId, Trade trade) async {
     _byId[trade.id] = trade;
+  }
+
+  @override
+  Future<void> upsertMany(String accountId, List<Trade> trades) async {
+    for (final t in trades) {
+      _byId[t.id] = t;
+    }
   }
 
   @override

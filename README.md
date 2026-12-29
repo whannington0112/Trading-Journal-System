@@ -28,6 +28,39 @@ flutter run -d chrome --dart-define-from-file=env.json
 flutter build web --dart-define-from-file=env.json
 ```
 
+## Release URLs
+
+The app hides privacy and account-deletion links until their public URLs are
+provided at build time. Add these values to `env.json`:
+
+```json
+{
+  "PRIVACY_POLICY_URL": "https://your-domain.example/privacy.html",
+  "ACCOUNT_DELETION_URL": "https://your-domain.example/delete-account.html",
+  "TERMS_URL": "https://your-domain.example/terms.html"
+}
+```
+
+The web build copies `web/privacy.html`, `web/delete-account.html`, and
+`web/terms.html`. Host the generated `build/web` directory at the same domain
+used by those URLs.
+
+## Account deletion
+
+Deploy the authenticated deletion function:
+
+```bash
+supabase functions deploy delete-account --project-ref YOUR_PROJECT_REF
+```
+
+The function verifies the current user's JWT, deletes that user's uploaded
+journal images, and deletes the authenticated user. The supplied database
+schema uses `on delete cascade` from `auth.users`, so the user's accounts,
+trades and cash flows are removed with the auth user.
+
+The app's Account screen provides **Delete account and data**. The static
+`delete-account.html` page gives the same instructions for a Play Store web link.
+
 ## Supabase setup
 
 The application expects the `accounts`, `trades`, and `cash_flows` tables, RLS

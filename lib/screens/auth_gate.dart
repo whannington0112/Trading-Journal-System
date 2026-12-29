@@ -3,10 +3,12 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../widgets/brand_mark.dart';
 import '../data/accounts_controller.dart';
 import '../data/auth_service.dart';
 import '../data/supabase_repositories.dart';
 import '../data/trade_store.dart';
+import '../data/workspace.dart';
 import '../models/account.dart';
 import '../models/user_profile.dart';
 import '../widgets/error_state.dart';
@@ -91,9 +93,7 @@ class _AppLoaderState extends State<AppLoader> {
       listenable: _controller,
       builder: (context, _) {
         if (_controller.loading) {
-          return const Scaffold(
-            body: Center(child: CircularProgressIndicator()),
-          );
+          return const BrandSplash();
         }
         if (_controller.error != null) {
           return Scaffold(
@@ -148,10 +148,17 @@ class _SignedInHomeState extends State<SignedInHome> {
     startingBalance: widget.account.startingBalance,
   );
 
+  late final Workspace _workspace = Workspace(
+    accountId: widget.account.id,
+    trades: _store,
+  );
+
   @override
   void initState() {
     super.initState();
     _store.load();
+    Workspace.current = _workspace;
+    _workspace.load();
   }
 
   @override
@@ -162,6 +169,7 @@ class _SignedInHomeState extends State<SignedInHome> {
 
   @override
   void dispose() {
+    _workspace.dispose();
     _store.dispose();
     super.dispose();
   }
@@ -175,6 +183,7 @@ class _SignedInHomeState extends State<SignedInHome> {
       email: widget.email,
       profile: widget.profile,
       onSignOut: _auth.signOut,
+      onDeleteAccount: _auth.deleteAccount,
       onSaveProfile: (p) => _auth.updateProfile(p.toMetadata()),
       onChangePassword: () async {
         final email = widget.email;

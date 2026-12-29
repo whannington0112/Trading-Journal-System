@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import '../data/auth_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/validators.dart';
+import '../brand/brand.dart';
+import '../widgets/brand_mark.dart';
 
 enum AuthMode { signIn, signUp, forgot }
 
@@ -158,17 +160,7 @@ class _LoginScreenState extends State<LoginScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Icon(
-                Icons.show_chart,
-                color: theme.colorScheme.primary,
-                size: 32,
-              ),
-              const SizedBox(width: 8),
-              Text('Hangs Trading Journal', style: theme.textTheme.titleLarge),
-            ],
-          ),
+          const BrandLockup(),
           const SizedBox(height: 28),
           Text(title, style: theme.textTheme.headlineMedium),
           const SizedBox(height: 6),
@@ -439,8 +431,10 @@ class _BrandPanel extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              const BrandLockup(onDark: true),
+              const SizedBox(height: 48),
               const Text(
-                'Trade with a plan.\nReview with proof.',
+                Brand.tagline,
                 style: TextStyle(
                   color: Colors.white,
                   fontSize: 38,

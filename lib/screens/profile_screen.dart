@@ -1,8 +1,10 @@
 import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../data/media_service.dart';
+import '../data/auth_service.dart';
 import '../models/user_profile.dart';
 import '../utils/image_pick.dart';
 import '../utils/validators.dart';
@@ -65,7 +67,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
         _pickedType = img.contentType;
       });
     } on FormatException catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
+      }
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -92,22 +97,26 @@ class _ProfileScreenState extends State<ProfileScreen> {
       }
       if (old != null && old != avatar) media.remove(old);
 
-      await widget.onSave(UserProfile(
-        name: _name.text.trim(),
-        style: _style,
-        experience: _experience,
-        markets: _markets.toList(),
-        bio: _bio.text.trim(),
-        avatarPath: avatar,
-      ));
+      await widget.onSave(
+        UserProfile(
+          name: _name.text.trim(),
+          style: _style,
+          experience: _experience,
+          markets: _markets.toList(),
+          bio: _bio.text.trim(),
+          avatarPath: avatar,
+        ),
+      );
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Profile saved')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Profile saved')));
       Navigator.of(context).pop();
-    } catch (_) {
+    } catch (e) {
       if (mounted) {
         setState(() => _busy = false);
+        final detail = e is AuthException ? friendlyAuthError(e) : e.toString();
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not save your profile. Check your connection.')),
+          SnackBar(content: Text('Could not save your profile. $detail')),
         );
       }
     }
@@ -118,7 +127,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
     const gap = SizedBox(height: 16);
     final theme = Theme.of(context);
     final shownName = _name.text.trim().isEmpty ? 'Trader' : _name.text.trim();
-    final hasPhoto = _pickedBytes != null || (_avatarPath != null && _avatarPath!.isNotEmpty);
+    final hasPhoto =
+        _pickedBytes != null ||
+        (_avatarPath != null && _avatarPath!.isNotEmpty);
 
     return Scaffold(
       appBar: AppBar(title: const Text('Edit profile')),
@@ -156,9 +167,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           onPressed: _busy
                               ? null
                               : () => setState(() {
-                                    _pickedBytes = null;
-                                    _avatarPath = null;
-                                  }),
+                                  _pickedBytes = null;
+                                  _avatarPath = null;
+                                }),
                           child: const Text('Remove photo'),
                         ),
                     ],
@@ -173,7 +184,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       TextFormField(
                         controller: _name,
                         textCapitalization: TextCapitalization.words,
-                        decoration: const InputDecoration(labelText: 'Full name'),
+                        decoration: const InputDecoration(
+                          labelText: 'Full name',
+                        ),
                         validator: validateName,
                         onChanged: (_) => setState(() {}),
                       ),
@@ -205,9 +218,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     children: [
                       DropdownButtonFormField<String>(
                         initialValue: _style,
-                        decoration: const InputDecoration(labelText: 'Trading style'),
+                        decoration: const InputDecoration(
+                          labelText: 'Trading style',
+                        ),
                         items: [
-                          for (final s in traderStyles) DropdownMenuItem(value: s, child: Text(s)),
+                          for (final s in traderStyles)
+                            DropdownMenuItem(value: s, child: Text(s)),
                         ],
                         onChanged: (v) => setState(() => _style = v),
                       ),
@@ -215,14 +231,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       DropdownButtonFormField<String>(
                         initialValue: _experience,
                         isExpanded: true,
-                        decoration: const InputDecoration(labelText: 'Experience'),
+                        decoration: const InputDecoration(
+                          labelText: 'Experience',
+                        ),
                         items: [
-                          for (final e in experienceLevels) DropdownMenuItem(value: e, child: Text(e)),
+                          for (final e in experienceLevels)
+                            DropdownMenuItem(value: e, child: Text(e)),
                         ],
                         onChanged: (v) => setState(() => _experience = v),
                       ),
                       gap,
-                      Text('Markets you trade', style: theme.textTheme.labelLarge),
+                      Text(
+                        'Markets you trade',
+                        style: theme.textTheme.labelLarge,
+                      ),
                       const SizedBox(height: 8),
                       Wrap(
                         spacing: 8,

@@ -33,6 +33,7 @@ class Trade {
     this.takeProfit,
     this.profit,
     this.closedAt,
+    this.externalId,
     this.commission = 0,
     this.swap = 0,
     this.strategy = '',
@@ -61,6 +62,7 @@ class Trade {
   final double? takeProfit;
   final double? profit; // NET result after commission and swap
   final DateTime? closedAt;
+  final String? externalId;
   final double commission; // total cost paid (positive number)
   final double swap; // signed: negative means you paid
 
@@ -79,6 +81,14 @@ class Trade {
   bool get isWin => (profit ?? 0) > 0;
   DateTime get date => closedAt ?? openedAt;
   Duration? get holdTime => closedAt?.difference(openedAt);
+
+  /// Share of your rules followed (0 to 1). Without rules, the plan switch.
+  double get planAdherence {
+    if (ruleChecks.isNotEmpty) {
+      return ruleChecks.values.where((v) => v).length / ruleChecks.length;
+    }
+    return followedPlan ? 1.0 : 0.0;
+  }
 
   /// Result before commission and swap.
   double? get grossProfit {
@@ -109,8 +119,9 @@ class Trade {
   double? get resultPips {
     final ex = exitPrice;
     if (ex == null) return null;
-    final diff =
-        direction == TradeDirection.buy ? ex - entryPrice : entryPrice - ex;
+    final diff = direction == TradeDirection.buy
+        ? ex - entryPrice
+        : entryPrice - ex;
     return diff / pipSize;
   }
 
@@ -122,11 +133,12 @@ class Trade {
     return p / risk;
   }
 
-    /// Estimated net result if the trade were closed at [exit]: price move
+  /// Estimated net result if the trade were closed at [exit]: price move
   /// x pip value x lots, minus commission, plus swap.
   double estimateNet(double exit, {double swap = 0}) {
-    final diff =
-        direction == TradeDirection.buy ? exit - entryPrice : entryPrice - exit;
+    final diff = direction == TradeDirection.buy
+        ? exit - entryPrice
+        : entryPrice - exit;
     return diff / pipSize * pipValue * lotSize - commission + swap;
   }
 
@@ -148,11 +160,16 @@ class Trade {
       pipSize: pipSize,
       pipValue: pipValue,
       openedAt: openedAt,
-      exitPrice: identical(exitPrice, _unset) ? this.exitPrice : exitPrice as double?,
+      exitPrice: identical(exitPrice, _unset)
+          ? this.exitPrice
+          : exitPrice as double?,
       stopLoss: stopLoss,
       takeProfit: takeProfit,
       profit: identical(profit, _unset) ? this.profit : profit as double?,
-      closedAt: identical(closedAt, _unset) ? this.closedAt : closedAt as DateTime?,
+      closedAt: identical(closedAt, _unset)
+          ? this.closedAt
+          : closedAt as DateTime?,
+      externalId: externalId,
       commission: commission,
       swap: swap ?? this.swap,
       strategy: strategy,

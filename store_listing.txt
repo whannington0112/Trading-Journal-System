@@ -1,0 +1,23 @@
+Title:
+Hangs Trading Journal
+
+Short description:
+Log forex, gold & index trades, size risk exactly and track your edge.
+
+Category:
+Finance
+
+Full description:
+Hangs Trading Journal helps traders record trades and review performance.
+
+Log forex, gold, oil, index and yield trades, add entry and exit screenshots,
+track strategy and discipline, and review win rate, expectancy, profit factor,
+R-multiples, drawdown, equity and mistakes.
+
+Use the built-in position-size and risk calculators to work out lot size,
+account risk, spread and commission costs. The compounding calculator helps
+plan a return projection.
+
+This app is a journaling and analysis tool. It does not execute trades,
+provide trading signals, recommend investments or provide financial advice.
+Trading carries a risk of loss.

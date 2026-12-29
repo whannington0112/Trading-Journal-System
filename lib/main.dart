@@ -1,15 +1,17 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'brand/brand.dart';
+import 'data/app_settings.dart';
 import 'screens/auth_gate.dart';
 import 'theme/app_theme.dart';
-import 'theme/theme_mode_scope.dart';
 
 const _supabaseUrl = String.fromEnvironment('SUPABASE_URL');
 const _supabaseKey = String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY');
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await AppSettings.instance.load();
   if (_supabaseUrl.isEmpty || _supabaseKey.isEmpty) {
     runApp(const TradeJournalApp(home: _MissingConfigScreen()));
     return;
@@ -18,34 +20,22 @@ Future<void> main() async {
   runApp(const TradeJournalApp(home: AuthGate()));
 }
 
-class TradeJournalApp extends StatefulWidget {
+class TradeJournalApp extends StatelessWidget {
   const TradeJournalApp({super.key, required this.home});
 
   final Widget home;
 
   @override
-  State<TradeJournalApp> createState() => _TradeJournalAppState();
-}
-
-class _TradeJournalAppState extends State<TradeJournalApp> {
-  ThemeMode _themeMode = ThemeMode.system;
-
-  void _setThemeMode(ThemeMode mode) {
-    if (_themeMode != mode) setState(() => _themeMode = mode);
-  }
-
-  @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Hangs Trading Journal',
-      debugShowCheckedModeBanner: false,
-      theme: AppTheme.light(),
-      darkTheme: AppTheme.dark(),
-      themeMode: _themeMode,
-      home: ThemeModeScope(
-        themeMode: _themeMode,
-        onChanged: _setThemeMode,
-        child: widget.home,
+    return ListenableBuilder(
+      listenable: AppSettings.instance,
+      builder: (context, _) => MaterialApp(
+        title: Brand.name,
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.light(),
+        darkTheme: AppTheme.dark(),
+        themeMode: AppSettings.instance.themeMode,
+        home: home,
       ),
     );
   }

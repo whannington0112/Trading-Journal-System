@@ -18,7 +18,7 @@ String sessionOf(DateTime t) {
 /// 30 no execution mistakes tagged.
 double disciplineOf(Trade t) {
   var s = 0.0;
-  if (t.followedPlan) s += 40;
+  s += 40 * t.planAdherence;
   if (t.stopLoss != null) s += 30;
   if (t.mistakes.isEmpty) s += 30;
   return s;
@@ -53,6 +53,17 @@ class BreakdownRow {
   double get winRate => count == 0 ? 0 : wins / count * 100;
   double? get avgR => rCount == 0 ? null : totalR / rCount;
   double? get profitFactor => grossLoss == 0 ? null : grossProfit / grossLoss;
+}
+
+class RuleImpactRow {
+  const RuleImpactRow({
+    required this.label,
+    required this.followed,
+    required this.broken,
+  });
+  final String label;
+  final BreakdownRow followed;
+  final BreakdownRow broken;
 }
 
 class Analytics {
@@ -96,17 +107,19 @@ class Analytics {
     final closed = all.where((t) => t.isClosed).toList()
       ..sort((a, b) => a.date.compareTo(b.date));
 
-    final events = <({DateTime date, Trade? trade, CashFlow? flow})>[
-      for (final t in closed) (date: t.date, trade: t, flow: null),
-      for (final f in flows) (date: f.occurredAt, trade: null, flow: f),
-    ]..sort((a, b) {
-        final c = a.date.compareTo(b.date);
-        if (c != 0) return c;
-        return (a.flow != null ? 0 : 1) - (b.flow != null ? 0 : 1);
-      });
+    final events =
+        <({DateTime date, Trade? trade, CashFlow? flow})>[
+          for (final t in closed) (date: t.date, trade: t, flow: null),
+          for (final f in flows) (date: f.occurredAt, trade: null, flow: f),
+        ]..sort((a, b) {
+          final c = a.date.compareTo(b.date);
+          if (c != 0) return c;
+          return (a.flow != null ? 0 : 1) - (b.flow != null ? 0 : 1);
+        });
 
     var wins = 0, losses = 0, be = 0, rCount = 0, holdN = 0;
-    var plan = 0, stop = 0, clean = 0;
+    var stop = 0, clean = 0;
+    var planSum = 0.0;
     var gp = 0.0, gl = 0.0, totalR = 0.0, holdMin = 0.0;
     var deposits = 0.0, withdrawals = 0.0;
     double? largestWin, largestLoss;
@@ -119,8 +132,13 @@ class Analytics {
     for (final e in events) {
       final f = e.flow;
       if (f != null) {
+        final before = balance;
         balance += f.signed;
-        peak += f.signed;
+        // Scale the peak with the money moved, so drawdown % ignores
+        // deposits and withdrawals.
+        peak = (before > 0 && balance > 0)
+            ? peak * (balance / before)
+            : balance;
         if (peak < balance) peak = balance;
         if (f.kind == FlowKind.deposit) {
           deposits += f.amount;
@@ -173,7 +191,7 @@ class Analytics {
         holdMin += h.inMinutes;
         holdN++;
       }
-      if (t.followedPlan) plan++;
+      planSum += t.planAdherence;
       if (t.stopLoss != null) stop++;
       if (t.mistakes.isEmpty) clean++;
     }
@@ -204,7 +222,7 @@ class Analytics {
       equity: equity,
       daily: daily,
       avgHoldMinutes: holdN == 0 ? null : holdMin / holdN,
-      planRate: pct(plan),
+      planRate: n == 0 ? 0 : planSum / n * 100,
       stopRate: pct(stop),
       cleanRate: pct(clean),
     );
@@ -274,9 +292,9 @@ class Analytics {
   }
 
   List<double> dailyBars(DateTime end, {int days = 30}) => [
-        for (var i = days - 1; i >= 0; i--)
-          daily[DateTime(end.year, end.month, end.day - i)] ?? 0.0,
-      ];
+    for (var i = days - 1; i >= 0; i--)
+      daily[DateTime(end.year, end.month, end.day - i)] ?? 0.0,
+  ];
 
   List<double> weeklyBars(DateTime end, {int weeks = 12}) {
     final weekly = <DateTime, double>{};
@@ -347,10 +365,40 @@ class Analytics {
     rows.sort((a, b) => a.net.compareTo(b.net));
     return rows;
   }
+
+  /// For each rule: results on trades where you followed it versus broke it.
+  /// Rules whose name is unknown ([labelOf] returns null) are left out.
+  List<RuleImpactRow> ruleImpact(String? Function(String id) labelOf) {
+    final followed = <String, List<Trade>>{};
+    final broken = <String, List<Trade>>{};
+    for (final t in closed) {
+      t.ruleChecks.forEach(
+        (id, ok) => ((ok ? followed : broken)[id] ??= []).add(t),
+      );
+    }
+    final rows = <RuleImpactRow>[];
+    for (final id in {...followed.keys, ...broken.keys}) {
+      final label = labelOf(id);
+      if (label == null) continue;
+      rows.add(
+        RuleImpactRow(
+          label: label,
+          followed: _row('Followed', followed[id] ?? const []),
+          broken: _row('Broken', broken[id] ?? const []),
+        ),
+      );
+    }
+    rows.sort(
+      (a, b) => a.broken.net.compareTo(b.broken.net),
+    ); // costliest to break first
+    return rows;
+  }
 }
 
 String streakLabel(int s) => s == 0
     ? '—'
-    : (s > 0 ? '$s win${s == 1 ? '' : 's'}' : '${-s} loss${s == -1 ? '' : 'es'}');
+    : (s > 0
+          ? '$s win${s == 1 ? '' : 's'}'
+          : '${-s} loss${s == -1 ? '' : 'es'}');
 
 String weekdayOf(Trade t) => weekdayNames[t.date.weekday - 1];

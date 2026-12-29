@@ -11,21 +11,20 @@ Trade _eur({
   double commission = 0,
   TradeDirection dir = TradeDirection.buy,
   double entry = 1.1000,
-}) =>
-    Trade(
-      id: 'x',
-      symbol: 'EURUSD',
-      direction: dir,
-      entryPrice: entry,
-      exitPrice: exit,
-      profit: profit,
-      closedAt: closedAt,
-      lotSize: 1,
-      pipSize: 0.0001,
-      pipValue: 10,
-      commission: commission,
-      openedAt: DateTime(2026, 1, 1),
-    );
+}) => Trade(
+  id: 'x',
+  symbol: 'EURUSD',
+  direction: dir,
+  entryPrice: entry,
+  exitPrice: exit,
+  profit: profit,
+  closedAt: closedAt,
+  lotSize: 1,
+  pipSize: 0.0001,
+  pipValue: 10,
+  commission: commission,
+  openedAt: DateTime(2026, 1, 1),
+);
 
 void main() {
   group('instrument lookup', () {
@@ -52,8 +51,14 @@ void main() {
     test('search finds by name and category', () {
       final oil = Instrument.search('oil').map((i) => i.symbol);
       expect(oil, containsAll(['USOIL', 'UKOIL']));
-      expect(Instrument.search('yield').map((i) => i.symbol), contains('US10Y'));
-      expect(Instrument.search('pound').map((i) => i.symbol), contains('GBPUSD'));
+      expect(
+        Instrument.search('yield').map((i) => i.symbol),
+        contains('US10Y'),
+      );
+      expect(
+        Instrument.search('pound').map((i) => i.symbol),
+        contains('GBPUSD'),
+      );
       expect(Instrument.search('').length, greaterThan(50));
     });
 
@@ -87,7 +92,11 @@ void main() {
       final gold = Instrument.bySymbol('XAUUSD')!;
       expect(gold.pipValue(accountCurrency: 'EUR', price: 2000), isNull);
       expect(
-        gold.pipValue(accountCurrency: 'EUR', price: 2000, quoteToAccountRate: 0.92),
+        gold.pipValue(
+          accountCurrency: 'EUR',
+          price: 2000,
+          quoteToAccountRate: 0.92,
+        ),
         closeTo(9.2, 1e-9),
       );
     });
@@ -119,31 +128,35 @@ void main() {
       );
       expect(closed.isClosed, isTrue);
       expect(closed.profit, 493);
-      final reopened = closed.copyWith(exitPrice: null, profit: null, closedAt: null);
+      final reopened = closed.copyWith(
+        exitPrice: null,
+        profit: null,
+        closedAt: null,
+      );
       expect(reopened.isClosed, isFalse);
       expect(reopened.closedAt, isNull);
     });
   });
 
   group('balance, deposits and withdrawals', () {
-    Trade closed(double profit, int day) => _eur(
-          exit: 1.1,
-          profit: profit,
-          closedAt: DateTime(2026, 1, day, 12),
-        );
+    Trade closed(double profit, int day) =>
+        _eur(exit: 1.1, profit: profit, closedAt: DateTime(2026, 1, day, 12));
 
     CashFlow flow(FlowKind k, double amt, int day) => CashFlow(
-          id: '$k$day',
-          kind: k,
-          amount: amt,
-          occurredAt: DateTime(2026, 1, day, 12),
-        );
+      id: '$k$day',
+      kind: k,
+      amount: amt,
+      occurredAt: DateTime(2026, 1, day, 12),
+    );
 
     test('flows move the balance but are not profit', () {
       final a = Analytics.from(
         [closed(100, 2)],
         startingBalance: 1000,
-        flows: [flow(FlowKind.deposit, 500, 3), flow(FlowKind.withdrawal, 200, 4)],
+        flows: [
+          flow(FlowKind.deposit, 500, 3),
+          flow(FlowKind.withdrawal, 200, 4),
+        ],
       );
       expect(a.endingBalance, closeTo(1400, 1e-9));
       expect(a.netProfit, closeTo(100, 1e-9));
@@ -158,7 +171,7 @@ void main() {
         flows: [flow(FlowKind.withdrawal, 100, 4)],
       );
       expect(a.maxDrawdown, closeTo(300, 1e-9));
-      expect(a.currentDrawdownPct, closeTo(300 / 1000 * 100, 1e-6));
+      expect(a.currentDrawdownPct, closeTo(300 / 1100 * 100, 1e-6));
       expect(a.endingBalance, closeTo(700, 1e-9));
     });
   });

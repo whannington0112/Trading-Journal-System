@@ -1,15 +1,18 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../data/trade_store.dart';
+import '../data/media_service.dart';
 import '../models/trade.dart';
 import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/error_state.dart';
+import '../widgets/guardrail_banner.dart';
 import '../widgets/open_trade_card.dart';
 import '../widgets/trade_tile.dart';
 import 'add_trade_screen.dart';
 import 'close_trade_sheet.dart';
+import '../widgets/page_scaffold.dart';
 
 enum _Filter { all, open, wins, losses }
 
@@ -159,7 +162,7 @@ class _TradesScreenState extends State<TradesScreen> {
         onDismissed: (_) async {
           final messenger = ScaffoldMessenger.of(context);
           final error = await store.remove(t.id);
-          messenger.showSnackBar(
+          final bar = messenger.showSnackBar(
             SnackBar(
               content: Text(error ?? '${t.symbol} trade deleted'),
               action: error != null
@@ -170,6 +173,13 @@ class _TradesScreenState extends State<TradesScreen> {
                     ),
             ),
           );
+          bar.closed.then((reason) {
+            if (error == null && reason != SnackBarClosedReason.action) {
+              for (final p in [t.entryImage, t.exitImage]) {
+                if (p != null) MediaService.instance.remove(p);
+              }
+            }
+          });
         },
         child: t.isClosed
             ? TradeTile(
@@ -189,8 +199,9 @@ class _TradesScreenState extends State<TradesScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Hangs Trading Journal')),
+    return PageScaffold(
+      title: 'Journal',
+      subtitle: 'Every trade, open and closed',
       body: ListenableBuilder(
         listenable: store,
         builder: (context, _) {
@@ -223,6 +234,10 @@ class _TradesScreenState extends State<TradesScreen> {
               constraints: const BoxConstraints(maxWidth: 760),
               child: Column(
                 children: [
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(16, 8, 16, 0),
+                    child: GuardrailBanner(),
+                  ),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
                     child: Column(
@@ -281,6 +296,7 @@ class _TradesScreenState extends State<TradesScreen> {
         },
       ),
       floatingActionButton: FloatingActionButton.extended(
+        heroTag: 'journal-add-trade',
         onPressed: () => _openForm(context),
         icon: const Icon(Icons.add),
         label: const Text('Add trade'),

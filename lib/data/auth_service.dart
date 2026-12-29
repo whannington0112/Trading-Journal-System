@@ -80,4 +80,9 @@ class AuthService {
   }
 
   Future<void> signOut() => _auth.signOut();
+
+  Future<void> deleteAccount() async {
+    await Supabase.instance.client.functions.invoke('delete-account');
+    await _auth.signOut(scope: SignOutScope.local);
+  }
 }

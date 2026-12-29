@@ -32,6 +32,9 @@ migrate_working_dir/
 .pub/
 /build/
 /coverage/
+android/build/
+.firebase/
+supabase/.temp/
 
 # Symbolication related
 app.*.symbols
@@ -48,4 +51,6 @@ app.*.map.json
 .widget_preview/
 
 env.json
+env.prod.json
+android/key.properties
 

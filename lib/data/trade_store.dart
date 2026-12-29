@@ -57,13 +57,13 @@ class TradeStore extends ChangeNotifier {
     final s = <String>{
       for (final t in _trades)
         if (t.strategy.isNotEmpty) t.strategy,
-    }.toList()
-      ..sort();
+    }.toList()..sort();
     return s;
   }
 
   void _sort() => _trades.sort((a, b) => b.date.compareTo(a.date));
-  void _sortFlows() => _flows.sort((a, b) => b.occurredAt.compareTo(a.occurredAt));
+  void _sortFlows() =>
+      _flows.sort((a, b) => b.occurredAt.compareTo(a.occurredAt));
 
   @override
   void notifyListeners() {
@@ -82,7 +82,8 @@ class TradeStore extends ChangeNotifier {
     notifyListeners();
     try {
       final fetched = await repository.fetchAll(accountId);
-      final fetchedFlows = await _flowRepo?.fetchAll(accountId) ?? const <CashFlow>[];
+      final fetchedFlows =
+          await _flowRepo?.fetchAll(accountId) ?? const <CashFlow>[];
       _trades
         ..clear()
         ..addAll(fetched);
@@ -93,7 +94,8 @@ class TradeStore extends ChangeNotifier {
       _sortFlows();
     } catch (e) {
       debugPrint('Loading failed: $e');
-      _error = 'Could not load your journal. Check your connection and try again.';
+      _error =
+          'Could not load your journal. Check your connection and try again.';
     } finally {
       _loading = false;
       notifyListeners();
@@ -109,6 +111,7 @@ class TradeStore extends ChangeNotifier {
     } else {
       _trades.add(trade);
     }
+
     _sort();
     notifyListeners();
     try {
@@ -121,6 +124,21 @@ class TradeStore extends ChangeNotifier {
       _sort();
       notifyListeners();
       return 'Could not save the trade. Check your connection and try again.';
+    }
+  }
+
+  /// Adds many trades at once (CSV import). Returns null on success.
+  Future<String?> importMany(List<Trade> trades) async {
+    if (trades.isEmpty) return null;
+    try {
+      await repository.upsertMany(accountId, trades);
+      _trades.addAll(trades);
+      _sort();
+      notifyListeners();
+      return null;
+    } catch (e) {
+      debugPrint('Import failed: $e');
+      return 'The import failed. Check your connection and try again.';
     }
   }
 
